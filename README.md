@@ -34,9 +34,9 @@ bash scripts/run.sh batch --cases scripts/finals-cases.json \
   --model-path="$FINALS_MODEL" --gpus="$FINALS_GPUS"
 bash scripts/run.sh compare --reference-video "$FINALS_REFERENCE" \
   --native-video "$SS5_OPT_WORK/results/finals/standard/infinilm_fl2va.mp4" \
-  --output-dir "$SS5_OPT_WORK/results/compare"
+  --output-dir "$SS5_OPT_WORK/results/compare" -- --model-path="$FINALS_MODEL"
 ```
 
-两例分别使用初赛同参和 320×384 的 2 步冒烟。每例的 `run.log` 保留官方 profiler，`result.json` 保存实参、退出状态、媒体规格和优化计数。批量结果记录在 `batch.json`，单例失败后继续记录其余用例。指定 `--vram-devices` 和已分配的物理设备编号可附加显存采样。
+先运行 320×384 的 2 步冒烟，再运行初赛同参用例。两例检查输出规格与九齿注意力命中。每例的 `run.log` 保留官方 profiler，`result.json` 保存实参、退出状态、媒体规格、PyAV 版本和优化计数。批量结果记录在 `batch.json`，单例失败后继续记录其余用例。指定 `--vram-devices` 和已分配的物理设备编号可附加显存采样。
 
 `run.sh native` 或 `run.sh reference` 接受 `--` 后的全部官方 FL2VA 参数，包括 `--last-frame`、`--height`、`--width` 和 `--output`。也可以直接运行 `examples/minimax_h3.py fl2va`。构建后的 venv、源码及动态库位于 `SS5_OPT_WORK`，载入相应的 `PYTHONPATH` 和 `LD_LIBRARY_PATH` 即可从该 venv 调用官方入口。使用 `SS5_NT_REPORT=1` 输出分发和回退计数。

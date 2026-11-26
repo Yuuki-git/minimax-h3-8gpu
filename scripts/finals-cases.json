@@ -1,10 +1,18 @@
 [
   {
-    "name": "standard",
-    "args": ["--text=A dog falls asleep", "--seed=42", "--steps=50", "--num-frames=124"]
+    "name": "smoke",
+    "args": ["--text=A dog lifts its head and looks around", "--seed=43", "--steps=2", "--num-frames=124", "--height=384", "--width=320"],
+    "expect": {
+      "media": {"width": 320, "height": 384, "frames": 124, "fps": "24", "video_codec": "h264", "audio_codec": "aac", "audio_rate": 32000},
+      "require_attention": true
+    }
   },
   {
-    "name": "smoke",
-    "args": ["--text=A dog lifts its head and looks around", "--seed=43", "--steps=2", "--num-frames=124", "--height=384", "--width=320"]
+    "name": "standard",
+    "args": ["--text=A dog falls asleep", "--seed=42", "--steps=50", "--num-frames=124"],
+    "expect": {
+      "media": {"width": 768, "height": 928, "frames": 124, "fps": "24", "video_codec": "h264", "audio_codec": "aac", "audio_rate": 32000},
+      "require_attention": true
+    }
   }
 ]

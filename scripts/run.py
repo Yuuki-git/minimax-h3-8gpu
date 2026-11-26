@@ -24,9 +24,15 @@ def write_json(path, value):
 
 
 def write_target(path, workspace):
-    path = Path(path).resolve()
-    if path == workspace.parent or not path.is_relative_to(workspace.parent):
-        raise ValueError(f"Output escaped the web workspace and its parent: {path}")
+    path = Path(path).expanduser().resolve()
+    roots = [workspace.parent]
+    assigned_output = os.environ.get("IFAB_OUTPUT_DIR")
+    if assigned_output:
+        job_output = Path(assigned_output).resolve()
+        if job_output != job_output.parent:
+            roots.append(job_output)
+    if not any(path != root and path.is_relative_to(root) for root in roots):
+        raise ValueError(f"Output is outside the workspace and assigned job results directory: {path}")
     return path
 
 
@@ -49,6 +55,11 @@ def option_value(arguments, name):
     return None
 
 
+def default_model_path():
+    shared = Path(os.environ.get("IFAB_SHARED_MODELS", "/public/home/aclsylqidf/shared"))
+    return shared / "MiniMax-H3/diffusers"
+
+
 def generation_arguments(mode, provided, output, workspace):
     path = write_target(option_value(provided, "--output") or output / (
         "reference_fl2va.mp4" if mode == "reference" else "infinilm_fl2va.mp4"), workspace)
@@ -58,12 +69,12 @@ def generation_arguments(mode, provided, output, workspace):
     defaults = {
         "--text": "A dog falls asleep",
         "--first-frame": ENTRY / "assets/ss5_fl2va_template_first_frame.png",
-        "--model-path": Path(os.environ.get("IFAB_SHARED_MODELS", "/public/home/aclsylqidf/shared"))
-        / "MiniMax-H3/diffusers",
-        "--output": path,
+        "--model-path": default_model_path(),
     }
     arguments = [f"{name}={value}" for name, value in defaults.items()
                  if option_value(provided, name) is None] + provided
+    # argparse uses the last occurrence, including when the supplied path starts with ~.
+    arguments.append(f"--output={path}")
     if mode == "reference" and "--legacy" not in arguments:
         arguments.append("--legacy")
     return arguments, path
@@ -135,7 +146,7 @@ def media_info(path):
         video = container.streams.video[0]
         frames = video.frames
         first = next(container.decode(video=0))
-        info = {"width": first.width, "height": first.height, "frames": frames,
+        info = {"pyav": av.__version__, "width": first.width, "height": first.height, "frames": frames,
                 "fps": str(video.average_rate), "video_codec": video.codec_context.name}
     with av.open(str(path)) as container:
         audio = container.streams.audio[0]
@@ -144,7 +155,20 @@ def media_info(path):
     return info
 
 
-def run_case(mode, work, output, arguments, workspace, reference, native, vram_devices):
+def validate_case(result, expect):
+    media = result["media"]
+    errors = [
+        f"{name} was {media.get(name)!r}, expected {value!r}"
+        for name, value in expect.get("media", {}).items()
+        if media.get(name) != value
+    ]
+    if expect.get("require_attention") and not result.get("dispatch", {}).get("calls", {}).get("attention"):
+        errors.append("NineToothed attention recorded no calls")
+    if errors:
+        raise ValueError(". ".join(errors))
+
+
+def run_case(mode, work, output, arguments, workspace, reference, native, vram_devices, expect=None):
     output.mkdir(parents=True, exist_ok=False)
     result = {"mode": mode, "official_arguments": arguments}
     try:
@@ -152,16 +176,22 @@ def run_case(mode, work, output, arguments, workspace, reference, native, vram_d
         if mode == "compare":
             script = official_script(work, "minimax_h3_compare.py", COMPARE_SHA256)
             args = ["--tasks=fl2va", f"--output-dir={output}",
-                    f"--reference-fl2va-video={reference.resolve(strict=True)}",
-                    f"--infinilm-fl2va-video={native.resolve(strict=True)}", *arguments]
+                    f"--reference-fl2va-video={reference.expanduser().resolve(strict=True)}",
+                    f"--infinilm-fl2va-video={native.expanduser().resolve(strict=True)}"]
+            if option_value(arguments, "--model-path") is None:
+                args.append(f"--model-path={default_model_path()}")
+            args.extend(arguments)
         else:
             script = official_script(work, "minimax_h3.py", GENERATOR_SHA256)
             flags, video = generation_arguments(mode, arguments, output, workspace)
             args = ["fl2va", *flags]
         result.update(official_arguments=args,
                       source_lock=json.loads((work / "source-lock.json").read_bytes()))
+        if expect:
+            result["expect"] = expect
         write_json(output / "arguments.json", result)
-        result.update(launch([sys.executable, "-B", "-u", str(script), *args], output, mode, vram_devices))
+        worker = launch([sys.executable, "-B", "-u", str(script), *args], output, mode, vram_devices)
+        result.update(worker, worker_exit_code=worker["exit_code"])
         if video is not None:
             result["video"] = str(video)
             if result["exit_code"] == 0:
@@ -169,6 +199,8 @@ def run_case(mode, work, output, arguments, workspace, reference, native, vram_d
                     result["media"] = media_info(video)
                 except Exception as error:
                     raise ValueError(f"Could not decode video and audio: {error}") from error
+                if expect:
+                    validate_case(result, expect)
     except (OSError, ValueError) as error:
         result.update(exit_code=result.get("exit_code") or 1, error=str(error))
         print(error, file=sys.stderr, flush=True)
@@ -187,6 +219,9 @@ def batch_cases(path):
             raise ValueError(f"Invalid or duplicate case name: {name!r}")
         if not isinstance(case.get("args"), list) or any(not isinstance(arg, str) for arg in case["args"]):
             raise ValueError(f"Case {name} needs an array of FL2VA arguments")
+        expect = case.get("expect", {})
+        if not isinstance(expect, dict) or not isinstance(expect.get("media", {}), dict):
+            raise ValueError(f"Case {name} needs an object for its media expectations")
         names.add(name)
     return cases
 
@@ -220,7 +255,7 @@ def main():
         for case in cases:
             name = case["name"]
             results[name] = run_case("native", work, output / name, official + case["args"],
-                                     workspace, None, None, vram_devices)
+                                     workspace, None, None, vram_devices, case.get("expect"))
             write_json(output / "batch.json", results)
         return int(any(result["exit_code"] for result in results.values()))
     result = run_case(args.mode, work, output, official, workspace,
