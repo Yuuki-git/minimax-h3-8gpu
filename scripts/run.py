@@ -1,142 +1,115 @@
-"""Use unchanged official FL2VA generation and comparison at the locked sources."""
+"""Run the unchanged official FL2VA entry and keep each case's evidence."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
+import threading
 import time
 
-import importlib.util
-from types import SimpleNamespace
+ENTRY = Path(__file__).resolve().parents[1]
 GENERATOR_SHA256 = "ca54a18a73a7d760d644ca4eb2c3b20678f88dfdbcfa26a62dcd3de617b31af4"
 COMPARE_SHA256 = "e143c28e4b3acb885662e0aa238aa00ca17cbcc82077f465f2ce57d0f1225590"
-
-def load_script(path, name, expected_hash):
-    if hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
-        raise ValueError(f"官方脚本与固定提交不符：{path}")
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-def official_worker(args, work):
-    examples = work / "src/InfiniLM/examples"
-    if args.worker == "compare":
-        path = examples / "minimax_h3_compare.py"
-        module = load_script(path, "h3_official_compare", COMPARE_SHA256)
-        sys.argv = [str(path), "--tasks=fl2va", f"--model-path={args.model_path}",
-                    f"--output-dir={args.output_dir}",
-                    f"--reference-fl2va-video={args.output_dir / 'reference_fl2va.mp4'}",
-                    f"--infinilm-fl2va-video={args.output_dir / 'infinilm_fl2va.mp4'}"]
-        status = module.main()
-        if status != 0:
-            raise RuntimeError(f"官方比较未完成，退出码 {status}")
-        return
-
-    import torch
-
-    if torch.cuda.device_count() != 8 or not all(
-        torch.cuda.get_device_properties(i).gcnArchName.split(":")[0] == "gfx936"
-        for i in range(8)
-    ):
-        raise ValueError("需要完整的 8 卡 gfx936 会话")
-    print(f"[environment] torch={torch.__version__} hip={torch.version.hip}", flush=True)
-    counts = None
-    if args.worker == "native":
-        from infinilm.infer_engine import InferEngine
-
-        from forward_fence import install_forward_fence
-
-        counts = install_forward_fence(InferEngine, torch.cuda.synchronize, range(8))
-        print("[native] forward_raw: synchronize all 8 devices before and after", flush=True)
-    path = examples / "minimax_h3.py"
-    module = load_script(path, "h3_official_generator", GENERATOR_SHA256)
-    filename = "reference_fl2va.mp4" if args.worker == "reference" else "infinilm_fl2va.mp4"
-    sys.argv = [str(path), "fl2va", f"--model-path={args.model_path}",
-                "--text=A dog falls asleep", "--gpus=0,1,2,3,4,5,6,7", "--steps=50",
-                "--seed=42", "--num-frames=124", f"--first-frame={args.first_frame}",
-                f"--output={args.output_dir / filename}"]
-    if args.worker == "reference":
-        sys.argv.append("--legacy")
-    module.main()
-    if counts is not None:
-        print(f"[native] forward boundary counts: {json.dumps(counts)}", flush=True)
-        if (counts["calls"], counts["pre_synchronizations"], counts["post_synchronizations"]) != (50, 400, 400):
-            raise RuntimeError("原生调用或同步次数与固定 50 步配置不符")
+DISPATCH_PREFIX = "[NineToothed] "
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('reference', 'native', 'compare'))
-    parser.add_argument('--output-dir', type=Path)
-    parser.add_argument('--first-frame', type=Path, default=Path(__file__).resolve().parents[1] / 'assets/ss5_fl2va_template_first_frame.png')
-    parser.add_argument('--model-path', type=Path, default=Path(os.environ.get('IFAB_SHARED_MODELS', '/public/home/aclsylqidf/shared')) / 'MiniMax-H3/diffusers')
-    parser.add_argument('--reference-video', type=Path)
-    parser.add_argument('--native-video', type=Path)
-    parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
-    return parser.parse_args()
+def write_json(path, value):
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    pending.replace(path)
 
 
-def run_child(args, work, output):
+def write_target(path, workspace):
+    path = Path(path).resolve()
+    if path == workspace.parent or not path.is_relative_to(workspace.parent):
+        raise ValueError(f"Output escaped the web workspace and its parent: {path}")
+    return path
+
+
+def official_script(work, name, digest):
+    path = work / "src/InfiniLM/examples" / name
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"Unexpected official script revision: {path}")
+    return path
+
+
+def option_value(arguments, name):
+    for index in reversed(range(len(arguments))):
+        value = arguments[index]
+        if value == name:
+            if index + 1 == len(arguments):
+                raise ValueError(f"Missing value for {name}")
+            return arguments[index + 1]
+        if value.startswith(name + "="):
+            return value.split("=", 1)[1]
+    return None
+
+
+def generation_arguments(mode, provided, output, workspace):
+    path = write_target(option_value(provided, "--output") or output / (
+        "reference_fl2va.mp4" if mode == "reference" else "infinilm_fl2va.mp4"), workspace)
+    if path.exists():
+        raise FileExistsError(f"Output video already exists: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    defaults = {
+        "--text": "A dog falls asleep",
+        "--first-frame": ENTRY / "assets/ss5_fl2va_template_first_frame.png",
+        "--model-path": Path(os.environ.get("IFAB_SHARED_MODELS", "/public/home/aclsylqidf/shared"))
+        / "MiniMax-H3/diffusers",
+        "--output": path,
+    }
+    arguments = [f"{name}={value}" for name, value in defaults.items()
+                 if option_value(provided, name) is None] + provided
+    if mode == "reference" and "--legacy" not in arguments:
+        arguments.append("--legacy")
+    return arguments, path
+
+
+def sample_vram(device_ids, output, stop, peaks):
+    with (output / "vram.jsonl").open("w", encoding="utf-8") as log:
+        try:
+            tool = shutil.which("rocm-smi")
+            if tool is None:
+                raise ValueError("rocm-smi is unavailable")
+            command = [tool, "--showmeminfo", "vram", "-d", *device_ids, "--json"]
+            while not stop.is_set():
+                raw = subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL, timeout=5)
+                boards = json.loads(raw)
+                for board, fields in boards.items():
+                    if not isinstance(fields, dict):
+                        continue
+                    for key, value in fields.items():
+                        if "used" in key.lower() and "vram" in key.lower():
+                            peaks[board] = max(peaks.get(board, 0), int(value))
+                log.write(json.dumps({"time": time.time(), "devices": boards}) + "\n")
+                log.flush()
+                stop.wait(1)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            log.write(json.dumps({"error": str(error)}) + "\n")
+
+
+def launch(command, output, mode, vram_devices):
     started = time.perf_counter()
-    if args.mode == 'compare':
-        reference = args.reference_video.resolve(strict=True)
-        native = args.native_video.resolve(strict=True)
-        path = work / 'src/InfiniLM/examples/minimax_h3_compare.py'
-        module = load_script(path, 'h3_official_compare', COMPARE_SHA256)
-        sys.argv = [str(path), '--tasks=fl2va', f'--model-path={args.model_path}', f'--output-dir={output}',
-                    f'--reference-fl2va-video={reference}', f'--infinilm-fl2va-video={native}']
-        if module.main() != 0:
-            raise RuntimeError('Official comparer did not complete')
-    else:
-        args.worker = args.mode
-        official_worker(args, work)
-    elapsed = time.perf_counter() - started
-    (output / 'worker-time.json').write_text(json.dumps({'worker_seconds': elapsed,
-        'scope': 'includes Python imports and validation; not generation.pipeline_total'}) + '\n')
-
-
-def main():
-    args = parse_args()
-    work = Path(os.environ['SS5_OPT_WORK']).resolve(strict=True)
-    workspace = Path(os.environ['IFAB_WORKSPACE_ROOT']).resolve(strict=True)
-    if not (work / '.built').is_file():
-        raise ValueError('Run build.sh first')
-    if args.mode == 'compare' and (not args.reference_video or not args.native_video):
-        raise ValueError('compare requires --reference-video and --native-video')
-    output = (args.output_dir or work / 'results' / args.mode).resolve()
-    if not output.is_relative_to(workspace.parent) or output == workspace.parent:
-        raise ValueError('Outputs must stay within the web workspace or its parent')
-    args.first_frame = args.first_frame.resolve(strict=True)
-    args.model_path = args.model_path.resolve(strict=True)
-    if args.worker:
-        args.output_dir = output
-        run_child(args, work, output)
-        return
-    output.mkdir(parents=True, exist_ok=False)
-    (output / 'arguments.json').write_text(json.dumps({'mode': args.mode,
-        'source_lock': json.loads((work / 'source-lock.json').read_bytes()),
-        'switches': os.environ['SS5_NT_ATTN'] + os.environ['SS5_NT_ADALN'],
-        'first_frame_sha256': hashlib.sha256(args.first_frame.read_bytes()).hexdigest(),
-        'model_path': str(args.model_path), 'prompt': 'A dog falls asleep', 'seed': 42, 'steps': 50,
-        'num_frames': 124, 'gpus': list(range(8))}, indent=2) + '\n')
-    command = [sys.executable, '-B', '-u', str(Path(__file__).resolve()), args.mode, '--worker',
-               '--output-dir', str(output), '--first-frame', str(args.first_frame), '--model-path', str(args.model_path)]
-    if args.reference_video:
-        command.extend(['--reference-video', str(args.reference_video.resolve(strict=True))])
-    if args.native_video:
-        command.extend(['--native-video', str(args.native_video.resolve(strict=True))])
-    with (output / 'run.log').open('x', encoding='utf-8') as log:
-        process = subprocess.Popen(command, cwd=work / 'src/InfiniLM', stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+    env = dict(os.environ, SS5_NT_REPORT="1") if mode == "native" else os.environ
+    stop, peaks = threading.Event(), {}
+    sampler = threading.Thread(target=sample_vram, args=(vram_devices, output, stop, peaks)) if vram_devices else None
+    dispatch = None
+    with (output / "run.log").open("x", encoding="utf-8") as log:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   env=env, text=True, encoding="utf-8", errors="replace")
+        if sampler is not None:
+            sampler.start()
         try:
             for line in process.stdout:
-                print(line, end='', flush=True)
+                print(line, end="", flush=True)
                 log.write(line)
                 log.flush()
+                if line.startswith(DISPATCH_PREFIX + "{"):
+                    dispatch = json.loads(line[len(DISPATCH_PREFIX):])
             status = process.wait()
         except BaseException:
             process.terminate()
@@ -144,10 +117,116 @@ def main():
             raise
         finally:
             process.stdout.close()
-    if status:
-        raise SystemExit(f'{args.mode} failed with status {status}; log: {output / "run.log"}')
-    print(f'SS5_OPT_{args.mode.upper()}_RESULT={output}')
+            stop.set()
+            if sampler is not None:
+                sampler.join()
+    result = {"exit_code": status, "worker_seconds": time.perf_counter() - started}
+    if dispatch is not None:
+        result["dispatch"] = dispatch
+    if peaks:
+        result["sampled_peak_vram_bytes"] = peaks
+    return result
 
 
-if __name__ == '__main__':
-    main()
+def media_info(path):
+    import av
+
+    with av.open(str(path)) as container:
+        video = container.streams.video[0]
+        frames = video.frames
+        first = next(container.decode(video=0))
+        info = {"width": first.width, "height": first.height, "frames": frames,
+                "fps": str(video.average_rate), "video_codec": video.codec_context.name}
+    with av.open(str(path)) as container:
+        audio = container.streams.audio[0]
+        first = next(container.decode(audio=0))
+        info.update(audio_codec=audio.codec_context.name, audio_rate=first.sample_rate)
+    return info
+
+
+def run_case(mode, work, output, arguments, workspace, reference, native, vram_devices):
+    output.mkdir(parents=True, exist_ok=False)
+    result = {"mode": mode, "official_arguments": arguments}
+    try:
+        video = None
+        if mode == "compare":
+            script = official_script(work, "minimax_h3_compare.py", COMPARE_SHA256)
+            args = ["--tasks=fl2va", f"--output-dir={output}",
+                    f"--reference-fl2va-video={reference.resolve(strict=True)}",
+                    f"--infinilm-fl2va-video={native.resolve(strict=True)}", *arguments]
+        else:
+            script = official_script(work, "minimax_h3.py", GENERATOR_SHA256)
+            flags, video = generation_arguments(mode, arguments, output, workspace)
+            args = ["fl2va", *flags]
+        result.update(official_arguments=args,
+                      source_lock=json.loads((work / "source-lock.json").read_bytes()))
+        write_json(output / "arguments.json", result)
+        result.update(launch([sys.executable, "-B", "-u", str(script), *args], output, mode, vram_devices))
+        if video is not None:
+            result["video"] = str(video)
+            if result["exit_code"] == 0:
+                try:
+                    result["media"] = media_info(video)
+                except Exception as error:
+                    raise ValueError(f"Could not decode video and audio: {error}") from error
+    except (OSError, ValueError) as error:
+        result.update(exit_code=result.get("exit_code") or 1, error=str(error))
+        print(error, file=sys.stderr, flush=True)
+    write_json(output / "result.json", result)
+    return result
+
+
+def batch_cases(path):
+    cases = json.loads(path.read_bytes())
+    names = set()
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Case list must be a nonempty JSON array")
+    for case in cases:
+        name = case.get("name") if isinstance(case, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name) or name in names:
+            raise ValueError(f"Invalid or duplicate case name: {name!r}")
+        if not isinstance(case.get("args"), list) or any(not isinstance(arg, str) for arg in case["args"]):
+            raise ValueError(f"Case {name} needs an array of FL2VA arguments")
+        names.add(name)
+    return cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("mode", choices=("reference", "native", "compare", "batch"))
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--cases", type=Path)
+    parser.add_argument("--reference-video", type=Path)
+    parser.add_argument("--native-video", type=Path)
+    parser.add_argument("--vram-devices", type=int, nargs="+", metavar="SMI_ID",
+                        help="Sample these allocated physical device indices with rocm-smi")
+    args, official = parser.parse_known_args()
+    if official[:1] == ["--"]:
+        official = official[1:]
+    if args.mode == "compare" and (args.reference_video is None or args.native_video is None):
+        parser.error("compare requires --reference-video and --native-video")
+    if args.mode == "batch" and args.cases is None:
+        parser.error("batch requires --cases")
+    work = Path(os.environ["SS5_OPT_WORK"]).resolve(strict=True)
+    workspace = Path(os.environ["IFAB_WORKSPACE_ROOT"]).resolve(strict=True)
+    if not (work / ".built").is_file():
+        parser.error("Run build.sh first")
+    output = write_target(args.output_dir or work / "results" / args.mode, workspace)
+    vram_devices = [str(device) for device in args.vram_devices or []]
+    if args.mode == "batch":
+        cases = batch_cases(args.cases)
+        output.mkdir(parents=True, exist_ok=False)
+        results = {}
+        for case in cases:
+            name = case["name"]
+            results[name] = run_case("native", work, output / name, official + case["args"],
+                                     workspace, None, None, vram_devices)
+            write_json(output / "batch.json", results)
+        return int(any(result["exit_code"] for result in results.values()))
+    result = run_case(args.mode, work, output, official, workspace,
+                      args.reference_video, args.native_video, vram_devices)
+    return result["exit_code"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

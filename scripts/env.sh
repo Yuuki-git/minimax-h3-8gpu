@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 ss5_entry=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-ss5_workspace=$(cd -P -- "${IFAB_WORKSPACE_ROOT:?Use the organizer web session workspace}" && pwd)
+ss5_workspace=$(cd -P -- "${IFAB_WORKSPACE_ROOT:-$PWD}" && pwd)
+export IFAB_WORKSPACE_ROOT="$ss5_workspace"
 SS5_OPT_WORK=$(python3 -B - "$ss5_workspace" "${SS5_OPT_WORK:-$ss5_workspace/ss5-optimized}" <<'PY'
 from pathlib import Path
 import sys
@@ -40,8 +41,6 @@ export SS5_BASE_PYTHON="$SS5_OPT_WORK/venv/bin/python"
 export PATH="$SS5_OPT_WORK/deps/tools/bin:$PATH"
 export LD_LIBRARY_PATH="$INFINI_ROOT/lib:/opt/dtk/lib:/opt/dtk/cuda/cuda/lib64:/usr/local/lib/python3.11/site-packages/torch/lib:/usr/local/lib/python3.11/site-packages/torch.libs:/opt/hyhal/lib:/opt/dtk/.hyhal/rocm_smi/lib:/opt/dtk/.hyhal/rocm_smi:${LD_LIBRARY_PATH:-}"
 export PYTHONPATH="$SS5_OPT_WORK/src/InfiniCore/python:$SS5_OPT_WORK/src/InfiniLM/python"
-export SS5_NT_ATTN="${SS5_NT_ATTN:-1}" SS5_NT_ADALN="${SS5_NT_ADALN:-1}"
-case "$SS5_NT_ATTN$SS5_NT_ADALN" in 00|01|10|11) ;; *) echo 'Switches must be 00, 01, 10 or 11' >&2; return 1 ;; esac
 if [ -x "$SS5_BASE_PYTHON" ]; then
   export FA_SO_PATH
   FA_SO_PATH=$("$SS5_BASE_PYTHON" -B - <<'PY'

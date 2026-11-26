@@ -2,23 +2,45 @@ struct ModuleSlot {
     std::mutex mutex;
     hipModule_t module = nullptr;
     hipFunction_t function = nullptr;
-    unsigned max_lds = 0;
+    std::optional<bool> supported;
 };
 
-static ModuleSlot modules[8];
+static std::mutex modules_mutex;
+static std::unordered_map<int, ModuleSlot> modules;
 static thread_local const char *launch_phase = "not_called";
 
-static hipError_t configure_lds_limit(int device, unsigned limit) {
-    if (device < 0 || device >= 8) {
-        return hipErrorInvalidDevice;
+static ModuleSlot &module_slot(int device) {
+    std::lock_guard<std::mutex> lock(modules_mutex);
+    return modules[device];
+}
+
+static hipError_t check_target(int device, ModuleSlot &slot) {
+    if (!slot.supported.has_value()) {
+        hipDeviceProp_t properties{};
+        launch_phase = "hipGetDeviceProperties";
+        auto status = hipGetDeviceProperties(&properties, device);
+        if (status != hipSuccess) {
+            return status;
+        }
+        constexpr auto length = sizeof(target_arch) - 1;
+        const char *arch = properties.gcnArchName;
+        slot.supported = std::strncmp(arch, target_arch, length) == 0
+            && (arch[length] == '\0' || arch[length] == ':');
     }
-    auto &slot = modules[device];
-    std::lock_guard<std::mutex> lock(slot.mutex);
-    if (limit == 0 || (slot.function && slot.max_lds != limit)) {
-        return hipErrorInvalidValue;
+    if (!*slot.supported) {
+        launch_phase = "device_architecture";
+        return hipErrorNoBinaryForGpu;
     }
-    slot.max_lds = limit;
     return hipSuccess;
+}
+
+static bool target_supported(int device) {
+    if (device < 0) {
+        return false;
+    }
+    auto &slot = module_slot(device);
+    std::lock_guard<std::mutex> lock(slot.mutex);
+    return check_target(device, slot) == hipSuccess;
 }
 
 static hipError_t function_for_device(hipFunction_t *function) {
@@ -28,22 +50,12 @@ static hipError_t function_for_device(hipFunction_t *function) {
     if (status != hipSuccess) {
         return status;
     }
-    if (device < 0 || device >= 8) {
-        launch_phase = "device_index";
-        return hipErrorInvalidDevice;
-    }
-    auto &slot = modules[device];
+    auto &slot = module_slot(device);
     std::lock_guard<std::mutex> lock(slot.mutex);
     if (!slot.function) {
-        if constexpr (required_lds > 0) {
-            if (slot.max_lds == 0) {
-                launch_phase = "lds_limit_uninitialized";
-                return hipErrorInvalidValue;
-            }
-            if (slot.max_lds < required_lds) {
-                launch_phase = "lds_limit";
-                return hipErrorInvalidValue;
-            }
+        status = check_target(device, slot);
+        if (status != hipSuccess) {
+            return status;
         }
         hipModule_t module;
         launch_phase = "hipModuleLoadData";

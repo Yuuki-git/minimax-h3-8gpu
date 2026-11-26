@@ -1,0 +1,10 @@
+[
+  {
+    "name": "standard",
+    "args": ["--text=A dog falls asleep", "--seed=42", "--steps=50", "--num-frames=124"]
+  },
+  {
+    "name": "smoke",
+    "args": ["--text=A dog lifts its head and looks around", "--seed=43", "--steps=2", "--num-frames=124", "--height=384", "--width=320"]
+  }
+]

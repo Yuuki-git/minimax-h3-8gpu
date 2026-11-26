@@ -1,4 +1,4 @@
-"""The accepted fixed H3 attention definition and AOT packaging."""
+"""The H3 attention definition and AOT packaging."""
 import importlib
 import json
 from pathlib import Path
@@ -9,14 +9,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from common import sha256, dtk_roots, logged_command
 from hip import adapt_vendor_cpp
-DIM, HEADS, SEQUENCE = 128, 7, 27570
+DIM = 128
 SCHEDULES = ((64, 64, 4, 1),)
 
 ENTRY = "ss5_s4_attention"
 NAMES = ("query", "key", "value", "scale", "output")
-SHAPE = (1, HEADS, SEQUENCE, DIM)
-STRIDE = (SEQUENCE * HEADS * DIM, DIM, HEADS * DIM, 1)
-V_STRIDE = (SEQUENCE * HEADS * DIM * 3, DIM, HEADS * DIM * 3, 1)
 
 
 def definitions():
@@ -42,12 +39,12 @@ def definitions():
     return (arrange, application_without_kv_cache, tensors), (arrange_v5, application_v5, original)
 
 
-def tensor_guard(name, strides):
-    predicates = [f"!{name}.data", f"!{name}.shape", f"!{name}.strides",
-                  f"reinterpret_cast<uintptr_t>({name}.data) % 16"]
-    predicates.extend(f"{name}.shape[{dim}] != {value}" for dim, value in enumerate(SHAPE))
-    predicates.extend(f"{name}.strides[{dim}] != {value}" for dim, value in enumerate(strides))
-    return f'    if ({" || ".join(predicates)}) {{ launch_phase = "tensor:{name}"; return hipErrorInvalidValue; }}\n'
+def attention_contract():
+    m, n, _, _ = SCHEDULES[0]
+    return (
+        f"static constexpr uint64_t attention_block_tokens = {max(m, n)};\n"
+        + Path(__file__).with_name("attention_layout.inc").read_text(encoding="utf-8")
+    )
 
 
 def compile_attention(destination, definition, report):
@@ -103,7 +100,7 @@ def compile_attention(destination, definition, report):
         code = (raw / "gate.hsaco").read_bytes()
         if sha256(raw / "gate.hsaco") != meta["hsaco_sha256"]:
             raise ValueError("Code object hash differs")
-        normalized, resources = adapt_vendor_cpp(source, symbol, name, meta, code)
+        normalized, resources = adapt_vendor_cpp(source, symbol, name, meta, code, report["target_lds_limit"])
         if meta["shared"] <= 0 or (meta["num_warps"], meta["num_stages"]) != SCHEDULES[0][2:]:
             raise ValueError("Unexpected attention LDS or schedule")
         report.update(device_binary=meta, elf_resources=resources)
@@ -111,13 +108,19 @@ def compile_attention(destination, definition, report):
             raise ValueError("Unexpected generated attention launch wrapper")
         if "double" not in wrapper or "scale.data" not in wrapper:
             raise ValueError("Expected the pinned AOT double storage for the FP32 scale input")
-        guards = "".join(tensor_guard(n, V_STRIDE if n == "value" else STRIDE) for n in NAMES if n != "scale")
-        guards += ('    if (!scale.data || reinterpret_cast<uintptr_t>(scale.data) % alignof(double)) '
-                   '{ launch_phase = "scale"; return hipErrorInvalidValue; }\n')
+        guards = """    if (auto reason = ss5_attention_layout_error(query, key, value, output)) {
+        launch_phase = reason;
+        return hipErrorInvalidValue;
+    }
+    if (!scale.data || reinterpret_cast<uintptr_t>(scale.data) % alignof(double)) {
+        launch_phase = "scale";
+        return hipErrorInvalidValue;
+    }
+"""
         wrapper = wrapper.replace(f"return {original}(", f"return {symbol}(", 1)
         wrapper = wrapper.replace(f"launch_{name}(", f"launch_{name}_{suffix}(", 1)
         wrapper = wrapper.replace("{\n", "{\n" + guards, 1)
-        return {f"{name}.{suffix}.cpp": f'{normalized}\n#include "{header}"\nextern "C" {wrapper}\n'}
+        return {f"{name}.{suffix}.cpp": f'{normalized}\n#include "{header}"\n{attention_contract()}\nextern "C" {wrapper}\n'}
 
     _, _, warps, stages = SCHEDULES[0]
     with (patch.object(aot, "_ss5_hip_variant", pack, create=True),

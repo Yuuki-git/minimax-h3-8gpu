@@ -2,6 +2,11 @@
 set -euo pipefail
 here=$(cd -P -- "$(dirname -- "$0")" && pwd)
 source "$here/env.sh"
+offline=$("$SS5_BASE_PYTHON" -B -c 'import json, sys; print(int(bool(json.load(open(sys.argv[1]))["offline_inputs"])))' "$SS5_OPT_WORK/environment.json")
+if [ "$offline" = 1 ]; then
+  export GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1
+fi
+rm -f -- "$SS5_OPT_WORK/.built"
 export TRITON_CACHE_MANAGER=triton_cache:WorkspaceCacheManager
 mkdir -p -- "$SS5_OPT_WORK/codegen"
 for kernel in adaln gate attention; do

@@ -38,17 +38,20 @@ def main():
     if sha256(aot.__file__) != expected:
         raise ValueError('Locked NineToothed HIP AOT source differs')
     write_json(destination / 'aot-patch.json', {'after_sha256': expected})
-    write_json(destination / 'settings.json', {'device': 0})
     report = {'case': args.case, 'completed': False,
               'environment': {n: importlib.metadata.version(n) for n in ('torch', 'triton', 'numpy', 'ninetoothed')}}
     import torch
     from triton.runtime import driver
-    if torch.cuda.device_count() != 8:
-        raise RuntimeError("Use an eight-GPU gfx936 session")
-    torch.cuda.set_device(0)
+    device = next((index for index in range(torch.cuda.device_count())
+                   if getattr(torch.cuda.get_device_properties(index), "gcnArchName", "").split(":", 1)[0] == "gfx936"), None)
+    if device is None:
+        raise RuntimeError("Use a session with a gfx936 device to compile the AOT kernels")
+    torch.cuda.set_device(device)
     target = driver.active.get_current_target()
     if (target.backend, target.arch, target.warp_size) != ("hip", "gfx936", 64):
         raise ValueError(f"Unexpected target: {target}")
+    write_json(destination / 'settings.json', {'device': device})
+    report.update(device=device, target_lds_limit=driver.active.utils.get_device_properties(device)["max_shared_mem"])
     report['compiler_compatibility'] = install_legacy_gep_adapter(destination, args.case)
     if args.case == 'attention':
         from attention import definitions, compile_attention

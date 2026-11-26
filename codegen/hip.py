@@ -12,7 +12,7 @@ from unittest.mock import patch
 from common import dtk_roots, logged_command, sha256
 from resources import kernel_resources
 
-def adapt_vendor_cpp(source, symbol, entry, metadata, code):
+def adapt_vendor_cpp(source, symbol, entry, metadata, code, lds_limit):
     blob = re.search(r"^unsigned char HSACO_NAME\[(\d+)\] = \{([^}]+)\};$", source, re.MULTILINE)
     signature = re.search(rf"^hipError_t {re.escape(symbol)}\(([^\n]+)\) \{{\n(.*?)^\}}$",
                           source, re.MULTILINE | re.DOTALL)
@@ -35,6 +35,9 @@ def adapt_vendor_cpp(source, symbol, entry, metadata, code):
     fixed = resources["group_segment_fixed_size"]
     if type(shared) is not int or shared < 0 or type(fixed) is not int or fixed < 0:
         raise ValueError("Invalid static or dynamic LDS byte count")
+    required_lds = shared + fixed
+    if type(lds_limit) is not int or not 0 < lds_limit <= 0xFFFF_FFFF or required_lds > lds_limit:
+        raise ValueError(f"{entry} needs {required_lds} bytes of LDS, device limit: {lds_limit!r}")
     if resources["wavefront_size"] != metadata["warp_size"] or metadata["num_warps"] not in (4, 8):
         raise ValueError("Unexpected wave size or workgroup size")
     threads = metadata["num_warps"] * metadata["warp_size"]
@@ -43,12 +46,16 @@ def adapt_vendor_cpp(source, symbol, entry, metadata, code):
 {source.splitlines()[1]}
 #include <hip/hip_runtime_api.h>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
+#include <optional>
+#include <unordered_map>
 
 namespace {{
 static constexpr unsigned char image[{len(code)}] = {{{blob[2]}}};
 static constexpr char entry[] = "{entry}";
-static constexpr unsigned required_lds = {shared + fixed};
+static constexpr char target_arch[] = "{metadata['arch']}";
+static_assert({required_lds} <= {lds_limit}, "Generated kernel exceeds the target LDS limit");
 {state}
 static hipError_t {symbol}({signature[1]}) {{
     hipFunction_t function;
@@ -66,7 +73,7 @@ static hipError_t {symbol}({signature[1]}) {{
 }}
 }}
 extern "C" const char *ss5_launch_phase_{entry}() {{ return launch_phase; }}
-extern "C" int ss5_configure_lds_{entry}(int device, unsigned limit) {{ return configure_lds_limit(device, limit); }}
+extern "C" bool ss5_target_supported_{entry}(int device) {{ return target_supported(device); }}
 """, resources
 
 
@@ -75,7 +82,7 @@ def pack_variant(source, header, wrapper, original, name, symbol, suffix, *, raw
     code = (raw / "gate.hsaco").read_bytes()
     if sha256(raw / "gate.hsaco") != metadata["hsaco_sha256"]:
         raise ValueError("AOT code object digest differs")
-    normalized, resources = adapt_vendor_cpp(source, symbol, name, metadata, code)
+    normalized, resources = adapt_vendor_cpp(source, symbol, name, metadata, code, report["target_lds_limit"])
     report["device_binary"] = metadata
     report["elf_resources"] = resources
     if wrapper.count(f"return {original}(") != 1 or wrapper.count(f"launch_{name}(") != 1:
