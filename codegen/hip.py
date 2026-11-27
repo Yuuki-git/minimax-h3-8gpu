@@ -45,6 +45,7 @@ def adapt_vendor_cpp(source, symbol, entry, metadata, code, lds_limit):
     return f"""{source.splitlines()[0]}
 {source.splitlines()[1]}
 #include <hip/hip_runtime_api.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <mutex>

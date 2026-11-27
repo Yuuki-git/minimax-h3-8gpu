@@ -228,9 +228,9 @@ def prepare_codegen():
         raise ValueError('Build environment escaped workspace')
     (site / 'ss5_baseline_readonly.pth').write_text('\n'.join(baseline['site_paths']) + '\n')
     shutil.copytree(source / 'ninetoothed', site / 'ninetoothed', dirs_exist_ok=True)
-    metadata = site / 'ninetoothed-0.26.0+ss5.1.dist-info'
+    metadata = site / 'ninetoothed-0.26.0+ss5.2.dist-info'
     metadata.mkdir(exist_ok=True)
-    (metadata / 'METADATA').write_text('Metadata-Version: 2.4\nName: ninetoothed\nVersion: 0.26.0+ss5.1\n'
+    (metadata / 'METADATA').write_text('Metadata-Version: 2.4\nName: ninetoothed\nVersion: 0.26.0+ss5.2\n'
         'Requires-Python: >=3.10\nRequires-Dist: numpy>=1.26.4\nRequires-Dist: sympy>=1.13.0\nRequires-Dist: triton>=3.0.0\n')
     (metadata / 'INSTALLER').write_text('ss5-locked-source-overlay\n')
     wheel = work / 'sources' / lock['build_dependencies']['numpy_wheel']

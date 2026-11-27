@@ -47,7 +47,11 @@ selection = '''    elseif has_config("hygon-dcu") and has_config("aten") then
         add_files("src/infinicore/ops/multi_head_attention/hygon/mha_flashattn_hygon.cc",
                   {defines = "ENABLE_FLASH_ATTN"})
         add_includedirs("src/infinicore/ops/ss5_ninetoothed/generated")
-        add_links("ss5_s4_attention", "ss5_s3_adaln", "ss5_s3_gate")
+        add_defines("SS5_NT_ENABLE_V6_FUSED")
+        add_links("ss5_s4_attention", "ss5_s3_adaln", "ss5_s3_gate",
+                  "ss5_v6_rmsnorm_indexed_adaln", "ss5_v6_gated_res_rmsnorm_adaln",
+                  "ss5_v6_indexed_gated_residual", "ss5_v6_qk_norm_rope",
+                  "ss5_v6_swiglu", "ss5_v6_causal_attention")
 '''
 Path(sys.argv[1]).write_text(base.replace(anchor, selection + anchor))
 PY

@@ -9,12 +9,17 @@ fi
 rm -f -- "$SS5_OPT_WORK/.built"
 export TRITON_CACHE_MANAGER=triton_cache:WorkspaceCacheManager
 mkdir -p -- "$SS5_OPT_WORK/codegen"
-for kernel in adaln gate attention; do
-  destination=$(mktemp -d -- "$SS5_OPT_WORK/codegen/$kernel.XXXXXXXX")
-  PYTHONPATH="$ss5_entry/codegen:$PYTHONPATH" "$SS5_OPT_WORK/codegen-venv/bin/python" -B \
-    "$ss5_entry/codegen/generate.py" --case "$kernel" --output "$destination" --prefix "$INFINI_ROOT" \
-    2>&1 | tee "$destination/build.log"
-done
+schedule_args=()
+if [ -n "${SS5_ATTN_SCHEDULE_JSON:-}" ] && [ -f "$SS5_ATTN_SCHEDULE_JSON" ]; then
+  schedule_args=(--schedule-json "$SS5_ATTN_SCHEDULE_JSON")
+elif [ -f "$SS5_OPT_WORK/attention_v6_selected.json" ]; then
+  schedule_args=(--schedule-json "$SS5_OPT_WORK/attention_v6_selected.json")
+fi
+destination=$(mktemp -d -- "$SS5_OPT_WORK/codegen/v6-all.XXXXXXXX")
+PYTHONPATH="$ss5_entry/codegen:$PYTHONPATH" "$SS5_OPT_WORK/codegen-venv/bin/python" -B \
+  "$ss5_entry/codegen/generate.py" --case all --output "$destination" --prefix "$INFINI_ROOT" \
+  "${schedule_args[@]}" \
+  2>&1 | tee "$destination/build.log"
 unset TRITON_CACHE_MANAGER
 bash "$here/build_native.sh"
 touch "$SS5_OPT_WORK/.built"
