@@ -4,10 +4,10 @@
     "InfiniCore": {
       "url": "https://github.com/Yuuki-git/InfiniCore.git",
       "branch": "finals",
-      "commit": "83bbe660854e79a7d24fbcef39772b3dcb81445d",
+      "commit": "814b91d2f99e411ab8c0df57e70dbc9ab1b90810",
       "base": "f32e2fbb2a9b2ca912b5711f4f3836c403196a74",
       "files": {
-        "include/infinicore/ss5_ninetoothed.hpp": "3ed5b5f8d583e20ba2ab8e0f5cb9729e064cbed722bdd2287cbdb69f534877d6",
+        "include/infinicore/ss5_ninetoothed.hpp": "141f83f91aff2b50f92bf2c97a507b4e7a594d6faed20d3ae7a8514d6b4bca1b",
         "python/infinicore/__init__.py": "7b5adff8368a2a7f3c2ec550d11bc0ae38e453919312621ab07a7631a8a9d293",
         "python/infinicore/_ss5_ninetoothed.py": "d68909e0be7c2093e9bb5e6267ebcd010d671285a0c2b6406a60cb9a6627821a",
         "src/infinicore/nn/rope.cc": "99f6f78b561aaaf77ea7274f1dc97dd3bc4a086a43a8bdaed8d812df79338557",
@@ -19,10 +19,10 @@
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_causal_attention.h": "289ee9775088fb5f0713080cdb90b257310f0cab256beed96fe1feb78db54e4a",
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_gated_res_rmsnorm_adaln.h": "d67747cd7a840c9a3736a91532ef12f16f83d05aa35255f662b2b799d986d1b8",
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_indexed_gated_residual.h": "2b033a7192e4fb2bed66c6abf09161252b9e11d8d3352f9cf4e3185f4e5a1918",
-        "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_qk_norm_rope.h": "9119ef19da7bf907a7d39991e031f40cfb28e061024e9dd9ba6abc9185a47991",
+        "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_qk_norm_rope.h": "0a295941c0910cfbc44fae42f160fd5aaa7a349065603c5bf1f128291f9e9c4e",
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_rmsnorm_indexed_adaln.h": "3443e18a4e92b66680001deede5742508b66e67a274c96aa81efd3f49d4806d7",
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_swiglu.h": "2038c5a059d8909e1b9b3c800c7f5702b73f62571a890ecad366ebf90024c0ed",
-        "src/infinicore/ops/ss5_ninetoothed/ss5_ninetoothed.cc": "3252f9cf85e4d4346711305e2209403124473315f1d8cb9a608b212c24cc8aae",
+        "src/infinicore/ops/ss5_ninetoothed/ss5_ninetoothed.cc": "47ea0bb84cea87dd5515342670efa8066a67147470f5579a8076b2f64e0e6ff7",
         "src/infinicore/pybind11/infinicore.cc": "5a5b286bfe8b7dbdb4ceb73fc9aa287281e45ad4edd016922fd3d44c727b2757",
         "src/infiniop/ops/flash_attention/ninetoothed/flash_attention.py": "ecbb146e04d1a00ae31196cc10226f50fdf4a54b6a9333df73cb166daaa050a0"
       }
@@ -30,22 +30,22 @@
     "InfiniLM": {
       "url": "https://github.com/Yuuki-git/InfiniLM.git",
       "branch": "finals",
-      "commit": "33294ef35cdd6bb6be6d1a087120cfa9e70bcb17",
+      "commit": "1e6ce2977571de04b904c9c2ed99856e9bcb6710",
       "base": "65deb91f840ebaef752d028fad2f3217ce0950f4",
       "files": {
         "csrc/layers/attention/backends/static_attn.cpp": "2c524e847635e28a102b3e6b5063eba20132eece699f44df0b5eadf8a3307b94",
-        "csrc/models/minimax_h3/minimax_h3_transformer.cpp": "03cfd85c49d7effadfab8cb68ea2a46d082235fec5ef5220df8f4f2ef3888578",
+        "csrc/models/minimax_h3/minimax_h3_transformer.cpp": "0628a979bd378c5eb04cfcba1d2061b12a107f673ab3a4ac5f92f6e09a1fd2d1",
         "csrc/models/minimax_h3/minimax_h3_transformer.hpp": "ddb8ffce9eba3294f1ae14da2e0dbf5d98a59081abe3c4a39d4e0900a9301c5a",
         "csrc/models/qwen3_vl/qwen3_vl_for_conditional_generation.cpp": "d366101511f950899a3b54e03eeefa11e0afdaaa24e403e98a4fa19ea1edf4af",
         "python/infinilm/infer_engine.py": "5815ea8b2c9fb5e5c5cb353bbd268bfb2dead7b59ec47948ed5931e61efd9cf4",
-        "python/infinilm/modeling_utils.py": "eb716edf737b2e60473b6c976b3b35a5448b7a6bc336aaff4793296300eb4516",
-        "python/infinilm/multimodal/minimax_h3.py": "8eba1c0e41306850d172485d1dcbe120f41999e949844217dde4d30140db60d0"
+        "python/infinilm/modeling_utils.py": "b508ba70f2890cd474b3a365935350007a93bc9ed360b7a92bbf5924f93153c7",
+        "python/infinilm/multimodal/minimax_h3.py": "0398fcec3564e182a70bfe4866876fcd068c43b1d5c4d442299fff1aa83e39b9"
       }
     },
     "ninetoothed-ss5": {
       "url": "https://github.com/Yuuki-git/ninetoothed-ss5.git",
       "branch": "finals",
-      "commit": "233ffa099f8958d993b3d911238d958087972891",
+      "commit": "b5933336a7fec394a8b5a0eacefb72f2ac4494b7",
       "upstream_wheel_sha256": "7f15a35b308f00659c63508ff14f964f431234397e5dc97f73e2e4008ab51f08"
     }
   },

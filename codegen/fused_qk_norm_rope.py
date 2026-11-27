@@ -1,4 +1,4 @@
-"""Fused NineToothed Q/K RMSNorm(128) + 3-Axis Cached MRoPE(96/128) kernel.
+"""Fused NineToothed Q/K RMSNorm(128) + 3-Axis Indexed MRoPE(96/128) kernel.
 
 Replaces 3 separate kernels per layer in MiniMaxH3Attention:
   1. `rmsnormKernel<1024u>` on Q (87.5% idle threads, writes 50 MB temp)
@@ -8,6 +8,10 @@ Replaces 3 separate kernels per layer in MiniMaxH3Attention:
 With ONE NineToothed kernel (`ss5_v6_qk_norm_rope`) that:
 - Reads strided `q_in`, `k_in` directly from `qkv_proj` (`[N, H, 128]`,
   `token_stride = 3 * H * 128` or contiguous).
+- Gathers `cos_cache[pos, :]` and `sin_cache[pos, :]` using per-token
+  `positions[tok]` (`int64[N]`, clamping out-of-range indices to 0 to match
+  `mrope/cuda/kernel.cuh`), supporting both sequential `0..N-1` FL2VA runs
+  and arbitrary reordered/duplicated `position_ids`.
 - Tiles `head_dim = 128` into `8 × 16` exact power-of-2 chunks (`[0:48)` = chunks 0..2,
   `[48:96)` = chunks 3..5, `[96:128)` = chunks 6..7) across `BLOCK_T = 16` tokens
   per workgroup -> 100% warp occupancy on gfx936 (4 warps × 64 = 256 threads),
@@ -31,7 +35,9 @@ BLOCK_T = 16
 ENTRY_QK_NORM_ROPE = "ss5_v6_qk_norm_rope"
 
 
-def qk_norm_rope_arrangement(q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, eps, q_out, k_out):
+def qk_norm_rope_arrangement(
+    q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, positions, eps, q_out, k_out
+):
     # Tile [N, H, 128] into outer (cdiv(N, BLOCK_T), H, 1), middle (8 chunks,), inner (BLOCK_T, 16)
     def _arrange_qk(t):
         arranged = t.tile((BLOCK_T, 1, CHUNK_D)).tile((1, 1, -1))
@@ -46,33 +52,49 @@ def qk_norm_rope_arrangement(q_in, k_in, q_weight, k_weight, cos_cache, sin_cach
 
     # Weight [128] -> outer (cdiv(N, BLOCK_T), H, 1), middle (8,), inner (16,)
     def _arrange_w(w):
-        return w.tile((CHUNK_D,)).tile((-1,)).unsqueeze(0).unsqueeze(0).expand((qt.shape[0], qt.shape[1], 1))
+        return (
+            w.tile((CHUNK_D,))
+            .tile((-1,))
+            .unsqueeze(0)
+            .unsqueeze(0)
+            .expand((qt.shape[0], qt.shape[1], 1))
+        )
 
     qwt = _arrange_w(q_weight)
     kwt = _arrange_w(k_weight)
 
-    # cos_cache / sin_cache [N, 48] -> outer (cdiv(N, BLOCK_T), H, 1), middle (3,), inner (BLOCK_T, 16)
-    def _arrange_cs(cs):
-        arranged = cs.tile((BLOCK_T, CHUNK_D)).tile((1, -1)).unsqueeze(1).expand((-1, qt.shape[1], -1))
-        arranged.dtype = arranged.dtype.squeeze(0)
-        return arranged
-
-    cost = _arrange_cs(cos_cache)
-    sint = _arrange_cs(sin_cache)
-
-    return qt, kt, qwt, kwt, cost, sint, eps, qot, kot
+    # positions, cos_cache, sin_cache stay untiled so the kernel indexes via exact q_in token offsets
+    return qt, kt, qwt, kwt, cos_cache, sin_cache, positions, eps, qot, kot
 
 
-def qk_norm_rope_application(q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, eps, q_out, k_out):
+def qk_norm_rope_application(
+    q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, positions, eps, q_out, k_out
+):
     eps_f32 = ntl.cast(eps, ntl.float32)
 
-    # Load cos/sin [BLOCK_T, 16] x 3 chunks (covers half_rotary_dim = 48) once for both Q and K
-    c0 = ntl.cast(cos_cache[0], ntl.float32)
-    c1 = ntl.cast(cos_cache[1], ntl.float32)
-    c2 = ntl.cast(cos_cache[2], ntl.float32)
-    s0 = ntl.cast(sin_cache[0], ntl.float32)
-    s1 = ntl.cast(sin_cache[1], ntl.float32)
-    s2 = ntl.cast(sin_cache[2], ntl.float32)
+    # Gather cos/sin [BLOCK_T, 16] x 3 chunks using positions[tok] (exact parity with mropeKernel)
+    tok_ids = q_in[0].offsets(0)
+    tok_len = q_in.source.shape[0]
+    raw_pos = ntl.cast(
+        ntl.load(
+            positions.data_ptr() + tok_ids * positions.stride(0),
+            mask=tok_ids < tok_len,
+            other=0,
+        ),
+        ntl.int64,
+    )
+    max_pos = ntl.cast(cos_cache.shape[0], ntl.int64)
+    pos = ntl.where((raw_pos >= 0) & (raw_pos < max_pos), raw_pos, 0)
+    d_off = ntl.arange(0, 16)[None, :]
+    cos_base = cos_cache.data_ptr() + pos[:, None] * cos_cache.stride(0)
+    sin_base = sin_cache.data_ptr() + pos[:, None] * sin_cache.stride(0)
+
+    c0 = ntl.cast(ntl.load(cos_base + d_off), ntl.float32)
+    c1 = ntl.cast(ntl.load(cos_base + (16 + d_off)), ntl.float32)
+    c2 = ntl.cast(ntl.load(cos_base + (32 + d_off)), ntl.float32)
+    s0 = ntl.cast(ntl.load(sin_base + d_off), ntl.float32)
+    s1 = ntl.cast(ntl.load(sin_base + (16 + d_off)), ntl.float32)
+    s2 = ntl.cast(ntl.load(sin_base + (32 + d_off)), ntl.float32)
 
     # --- Q: RMSNorm(128) + MRoPE(96/128) ---
     q0 = ntl.cast(q_in[0], ntl.float32)
@@ -149,12 +171,13 @@ def make_qk_norm_rope_tensors():
     k_in = nt.Tensor(shape=q_in.shape, dtype=nt.bfloat16, other=0.0, name="k_in")
     q_weight = nt.Tensor(shape=(HEAD_DIM,), dtype=nt.bfloat16, name="q_weight")
     k_weight = nt.Tensor(shape=(HEAD_DIM,), dtype=nt.bfloat16, name="k_weight")
-    cos_cache = nt.Tensor(shape=(q_in.shape[0], HALF_ROTARY_DIM), dtype=nt.bfloat16, other=1.0, name="cos_cache")
-    sin_cache = nt.Tensor(shape=(q_in.shape[0], HALF_ROTARY_DIM), dtype=nt.bfloat16, other=0.0, name="sin_cache")
+    cos_cache = nt.Tensor(shape=(None, HALF_ROTARY_DIM), dtype=nt.bfloat16, name="cos_cache")
+    sin_cache = nt.Tensor(shape=cos_cache.shape, dtype=nt.bfloat16, name="sin_cache")
+    positions = nt.Tensor(shape=(q_in.shape[0],), dtype=nt.int64, other=0, name="positions")
     eps = nt.Tensor(0, dtype=nt.float32, name="eps")
     q_out = nt.Tensor(shape=q_in.shape, dtype=nt.bfloat16, name="q_out")
     k_out = nt.Tensor(shape=q_in.shape, dtype=nt.bfloat16, name="k_out")
-    return (q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, eps, q_out, k_out)
+    return (q_in, k_in, q_weight, k_weight, cos_cache, sin_cache, positions, eps, q_out, k_out)
 
 
 def compile_qk_norm_rope(
