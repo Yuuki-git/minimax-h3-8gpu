@@ -60,10 +60,29 @@ class AttentionSchedule:
 
 
 # Ordered tuning matrix for Hygon gfx936 (CDNA-class, warp_size=64, 64 KiB LDS/CU).
+# Includes proven S4-compatible `kpack=1` baseline/controls, `128x32 w4 s1` (fast in v5),
+# `matrix_instr_nonkdim=16/32`, and `kpack=2` + `use_in_thread_transpose` variants.
 # Pack A benchmarks all candidates on real H3 shapes and selects the verified winner.
 ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
     AttentionSchedule(
-        name="c0_64x64_w4_s1_kp2_wpe2_attn",
+        name="c0_64x64_w4_s1_kp1_itt_wpe2_attn",
+        block_m=64,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 1,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c1_64x64_w4_s1_kp2_itt_wpe2_attn",
         block_m=64,
         block_n=64,
         num_warps=4,
@@ -80,7 +99,25 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c1_64x64_w4_s2_kp2_wpe2_attn",
+        name="c2_64x64_w4_s1_kp2_m32_wpe2_attn",
+        block_m=64,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 2,
+            "matrix_instr_nonkdim": 32,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c3_64x64_w4_s2_kp2_itt_wpe2_attn",
         block_m=64,
         block_n=64,
         num_warps=4,
@@ -97,9 +134,26 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c2_128x64_w4_s1_kp2_wpe2_attn",
+        name="c4_128x32_w4_s1_kp1_itt_wpe2_attn",
         block_m=128,
-        block_n=64,
+        block_n=32,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 1,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c5_128x32_w4_s1_kp2_itt_wpe2_attn",
+        block_m=128,
+        block_n=32,
         num_warps=4,
         num_stages=1,
         backend_options={
@@ -114,7 +168,59 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c3_128x64_w8_s1_kp2_pp_attn",
+        name="c6_128x32_w4_s2_kp2_itt_wpe2_attn",
+        block_m=128,
+        block_n=32,
+        num_warps=4,
+        num_stages=2,
+        backend_options={
+            "kpack": 2,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c7_128x64_w4_s1_kp1_itt_wpe2_attn",
+        block_m=128,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 1,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c8_128x64_w4_s1_kp2_m32_wpe2_attn",
+        block_m=128,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 2,
+            "matrix_instr_nonkdim": 32,
+            "waves_per_eu": 2,
+            "schedule_hint": "attention",
+            "allow_flush_denorm": True,
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
+    ),
+    AttentionSchedule(
+        name="c9_128x64_w8_s1_kp2_pp_attn",
         block_m=128,
         block_n=64,
         num_warps=8,
@@ -132,7 +238,7 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c4_128x64_w8_s2_kp2_pp_attn",
+        name="c10_128x64_w8_s2_kp2_pp_attn",
         block_m=128,
         block_n=64,
         num_warps=8,
@@ -150,24 +256,7 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c5_128x32_w4_s2_kp2_wpe2_attn",
-        block_m=128,
-        block_n=32,
-        num_warps=4,
-        num_stages=2,
-        backend_options={
-            "kpack": 2,
-            "waves_per_eu": 2,
-            "schedule_hint": "attention",
-            "allow_flush_denorm": True,
-        },
-        compiler_knobs={
-            "use_in_thread_transpose": True,
-            "use_buffer_ops": True,
-        },
-    ),
-    AttentionSchedule(
-        name="c6_64x32_w4_s2_kp2_wpe2_attn",
+        name="c11_64x32_w4_s2_kp2_wpe2_attn",
         block_m=64,
         block_n=32,
         num_warps=4,
@@ -184,31 +273,13 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c7_128x64_w4_s2_kp2_m16_wpe2",
-        block_m=128,
-        block_n=64,
-        num_warps=4,
-        num_stages=2,
-        backend_options={
-            "kpack": 2,
-            "matrix_instr_nonkdim": 16,
-            "waves_per_eu": 2,
-            "schedule_hint": "attention",
-            "allow_flush_denorm": True,
-        },
-        compiler_knobs={
-            "use_in_thread_transpose": True,
-            "use_buffer_ops": True,
-        },
-    ),
-    AttentionSchedule(
-        name="c8_64x64_w4_s1_kp2_m16_nobuf",
+        name="c12_64x64_w4_s1_kp1_m16_nobuf",
         block_m=64,
         block_n=64,
         num_warps=4,
         num_stages=1,
         backend_options={
-            "kpack": 2,
+            "kpack": 1,
             "matrix_instr_nonkdim": 16,
             "waves_per_eu": 1,
             "schedule_hint": "attention",
@@ -219,13 +290,13 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         },
     ),
     AttentionSchedule(
-        name="c9_64x64_w4_s1_kp2_compat",
+        name="c13_64x64_w4_s1_kp1_compat",
         block_m=64,
         block_n=64,
         num_warps=4,
         num_stages=1,
         backend_options={
-            "kpack": 2,
+            "kpack": 1,
             "waves_per_eu": 1,
             "schedule_hint": "none",
         },

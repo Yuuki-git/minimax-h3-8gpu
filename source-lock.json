@@ -30,22 +30,23 @@
     "InfiniLM": {
       "url": "https://github.com/Yuuki-git/InfiniLM.git",
       "branch": "finals",
-      "commit": "1e6ce2977571de04b904c9c2ed99856e9bcb6710",
+      "commit": "4ef337759f3fca57a3a4b516d70842385be324d4",
       "base": "65deb91f840ebaef752d028fad2f3217ce0950f4",
       "files": {
-        "csrc/layers/attention/backends/static_attn.cpp": "2c524e847635e28a102b3e6b5063eba20132eece699f44df0b5eadf8a3307b94",
-        "csrc/models/minimax_h3/minimax_h3_transformer.cpp": "0628a979bd378c5eb04cfcba1d2061b12a107f673ab3a4ac5f92f6e09a1fd2d1",
-        "csrc/models/minimax_h3/minimax_h3_transformer.hpp": "ddb8ffce9eba3294f1ae14da2e0dbf5d98a59081abe3c4a39d4e0900a9301c5a",
+        "csrc/layers/attention/backends/attention_layer.cpp": "40a0984b825f6b5ad62735bdcf2abb7af6233cbf8ab7d87658990253a11aacc7",
+        "csrc/layers/attention/backends/static_attn.cpp": "c45e3bfc8a0366a6ac715fefa73bfb03b83e8732a35adda8309a03c195360660",
+        "csrc/models/minimax_h3/minimax_h3_transformer.cpp": "a668c39ce4c96260456ad8bb0123e351e1eb3cdaf300514d8a402da801f0f2fc",
+        "csrc/models/minimax_h3/minimax_h3_transformer.hpp": "7682f4472fe091e737de63a574c4b7d6191037b7d66fb55051a1eb79fadce6d6",
         "csrc/models/qwen3_vl/qwen3_vl_for_conditional_generation.cpp": "d366101511f950899a3b54e03eeefa11e0afdaaa24e403e98a4fa19ea1edf4af",
         "python/infinilm/infer_engine.py": "5815ea8b2c9fb5e5c5cb353bbd268bfb2dead7b59ec47948ed5931e61efd9cf4",
         "python/infinilm/modeling_utils.py": "b508ba70f2890cd474b3a365935350007a93bc9ed360b7a92bbf5924f93153c7",
-        "python/infinilm/multimodal/minimax_h3.py": "0398fcec3564e182a70bfe4866876fcd068c43b1d5c4d442299fff1aa83e39b9"
+        "python/infinilm/multimodal/minimax_h3.py": "49d8eb9c0291b255b83ec2cb5286fe350884d1a923563beb796ac2e4a6d2eb67"
       }
     },
     "ninetoothed-ss5": {
       "url": "https://github.com/Yuuki-git/ninetoothed-ss5.git",
       "branch": "finals",
-      "commit": "b5933336a7fec394a8b5a0eacefb72f2ac4494b7",
+      "commit": "f8ebd8ea8e1f6370325515458cfd48344c442c5f",
       "upstream_wheel_sha256": "7f15a35b308f00659c63508ff14f964f431234397e5dc97f73e2e4008ab51f08"
     }
   },

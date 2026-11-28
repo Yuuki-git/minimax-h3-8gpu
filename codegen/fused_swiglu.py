@@ -64,7 +64,7 @@ def compile_swiglu(
         caller="hip",
         kernel_name=ENTRY_SWIGLU,
         output_dir=out_dir,
-        num_warps=4,
+        num_warps=2,
         num_stages=1,
         target=target,
         backend_options={"waves_per_eu": 2, "allow_flush_denorm": True},
