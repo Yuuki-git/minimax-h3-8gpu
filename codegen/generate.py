@@ -156,6 +156,8 @@ def main():
 
     destination = args.output.resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    os.environ["SS5_ROUND1_CACHE_SCOPE"] = str(destination / "cache")
+    os.environ.setdefault("TRITON_CACHE_MANAGER", "triton_cache:WorkspaceCacheManager")
     for variable, relative in {
         "NINETOOTHED_CACHE_DIR": "cache/ninetoothed",
         "TRITON_CACHE_DIR": "cache/triton",
