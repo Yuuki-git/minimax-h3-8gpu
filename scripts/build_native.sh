@@ -19,6 +19,20 @@ export PATH="$work/tools:$PATH"
 LOGDIR="$work/logs/native"
 fail() { echo "$*" >&2; exit 1; }
 run_logged() { local name=$1; shift; "$@" 2>&1 | tee "$LOGDIR/$name.log"; }
+if [ -z "${FINALS_CLANG_GCC_INSTALL_DIR:-}" ] && command -v clang++ >/dev/null 2>&1; then
+  if ! printf '#include <cstddef>\n' | clang++ -x c++ -fsyntax-only - >/dev/null 2>&1; then
+    host_cxx=$(type -P g++ || type -P c++ || true)
+    if [ -n "$host_cxx" ]; then
+      libgcc=$("$host_cxx" -print-libgcc-file-name 2>/dev/null || true)
+      gcc_dir="${libgcc%/*}"
+      if [ -n "$gcc_dir" ] && [ -d "$gcc_dir" ] && \
+         printf '#include <cstddef>\n' | clang++ -x c++ --gcc-install-dir="$gcc_dir" -fsyntax-only - >/dev/null 2>&1; then
+        export FINALS_CLANG_GCC_INSTALL_DIR="$gcc_dir"
+        echo "FINALS_CLANG_GCC_INSTALL_DIR=$FINALS_CLANG_GCC_INSTALL_DIR"
+      fi
+    fi
+  fi
+fi
 project_options=()
 setup_xmake() {
   run_logged xmake-global "$XMAKE" global --network=private --pkg_searchdirs="$XMAKE_PKGS"

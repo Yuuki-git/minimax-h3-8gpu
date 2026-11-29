@@ -1,6 +1,7 @@
 """The H3 attention definition and AOT packaging."""
 import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -74,7 +75,12 @@ def compile_attention(destination, definition, report):
         cxx = shutil.which("c++") or shutil.which("clang++")
         if cxx is None:
             raise RuntimeError("No host C++ compiler")
-        roots = [Path(driver.__file__).parent / "include", *(root / "include" for root in dtk_roots())]
+        selected = os.environ.get("SS5_AOT_HIP_INCLUDE", "").strip()
+        roots = [Path(selected)] if selected else [
+            runtime.parent.parent / "include",
+            *(root / "include" for root in dtk_roots()),
+            Path(driver.__file__).parent / "include",
+        ]
         includes = [f"-I{root}" for root in roots if (root / "hip/hip_runtime_api.h").is_file()]
         shutil.copyfile(aot._HEADER_PATH, output / "ninetoothed.h")
         for path in sorted(output.glob(f"{ENTRY}.*")):

@@ -4,7 +4,7 @@
     "InfiniCore": {
       "url": "https://github.com/Yuuki-git/InfiniCore.git",
       "branch": "finals",
-      "commit": "814b91d2f99e411ab8c0df57e70dbc9ab1b90810",
+      "commit": "3259545a150a45f44fdc9375e9fd7392c6317cbe",
       "base": "f32e2fbb2a9b2ca912b5711f4f3836c403196a74",
       "files": {
         "include/infinicore/ss5_ninetoothed.hpp": "141f83f91aff2b50f92bf2c97a507b4e7a594d6faed20d3ae7a8514d6b4bca1b",
@@ -24,7 +24,8 @@
         "src/infinicore/ops/ss5_ninetoothed/generated/ss5_v6_swiglu.h": "2038c5a059d8909e1b9b3c800c7f5702b73f62571a890ecad366ebf90024c0ed",
         "src/infinicore/ops/ss5_ninetoothed/ss5_ninetoothed.cc": "47ea0bb84cea87dd5515342670efa8066a67147470f5579a8076b2f64e0e6ff7",
         "src/infinicore/pybind11/infinicore.cc": "5a5b286bfe8b7dbdb4ceb73fc9aa287281e45ad4edd016922fd3d44c727b2757",
-        "src/infiniop/ops/flash_attention/ninetoothed/flash_attention.py": "ecbb146e04d1a00ae31196cc10226f50fdf4a54b6a9333df73cb166daaa050a0"
+        "src/infiniop/ops/flash_attention/ninetoothed/flash_attention.py": "ecbb146e04d1a00ae31196cc10226f50fdf4a54b6a9333df73cb166daaa050a0",
+        "xmake/hygon.lua": "710ae1e60692aa29c5f623aa6b332f975ddc30ccfba18c775a597ebad6564f10"
       }
     },
     "InfiniLM": {
@@ -46,7 +47,7 @@
     "ninetoothed-ss5": {
       "url": "https://github.com/Yuuki-git/ninetoothed-ss5.git",
       "branch": "finals",
-      "commit": "f8ebd8ea8e1f6370325515458cfd48344c442c5f",
+      "commit": "540f0a549563bc7e5fd03b91a6f6e5bd9e62d6af",
       "upstream_wheel_sha256": "7f15a35b308f00659c63508ff14f964f431234397e5dc97f73e2e4008ab51f08"
     }
   },

@@ -13,13 +13,15 @@ print(work)
 PY
 )
 export SS5_OPT_WORK
-mkdir -p -- "$SS5_OPT_WORK/tmp" "$SS5_OPT_WORK/logs" "$SS5_OPT_WORK/infini/lib"
-export TMPDIR="$SS5_OPT_WORK/tmp" TMP="$SS5_OPT_WORK/tmp" TEMP="$SS5_OPT_WORK/tmp"
+ss5_tmpdir="${SS5_TMPDIR:-$SS5_OPT_WORK/tmp}"
+ss5_cachedir="${SS5_CACHE_DIR:-$SS5_OPT_WORK/cache}"
+mkdir -p -- "$ss5_tmpdir" "$ss5_cachedir" "$SS5_OPT_WORK/logs" "$SS5_OPT_WORK/infini/lib"
+export TMPDIR="$ss5_tmpdir" TMP="$ss5_tmpdir" TEMP="$ss5_tmpdir"
 set +u
 source /opt/dtk/env.sh
 set -u
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1 PYTHONFAULTHANDLER=1
-export INFINI_ROOT="$SS5_OPT_WORK/infini" XDG_CACHE_HOME="$SS5_OPT_WORK/cache"
+export INFINI_ROOT="$SS5_OPT_WORK/infini" XDG_CACHE_HOME="$ss5_cachedir"
 export MAX_JOBS=8 CMAKE_BUILD_PARALLEL_LEVEL=8 XMAKE_ROOT=y XMAKE_STATS=false
 export XMAKE_GLOBALDIR="$SS5_OPT_WORK/xmake-global" XMAKE_PKG_CACHEDIR="$SS5_OPT_WORK/xmake-cache"
 export XMAKE_PKG_INSTALLDIR="$SS5_OPT_WORK/xmake-packages" XMAKE_TMPDIR="$TMPDIR" XMAKE_RAMDIR="$TMPDIR"
@@ -41,16 +43,23 @@ export SS5_BASE_PYTHON="$SS5_OPT_WORK/venv/bin/python"
 export PATH="$SS5_OPT_WORK/deps/tools/bin:$PATH"
 export LD_LIBRARY_PATH="$INFINI_ROOT/lib:/opt/dtk/lib:/opt/dtk/cuda/cuda/lib64:/usr/local/lib/python3.11/site-packages/torch/lib:/usr/local/lib/python3.11/site-packages/torch.libs:/opt/hyhal/lib:/opt/dtk/.hyhal/rocm_smi/lib:/opt/dtk/.hyhal/rocm_smi:${LD_LIBRARY_PATH:-}"
 export PYTHONPATH="$SS5_OPT_WORK/src/InfiniCore/python:$SS5_OPT_WORK/src/InfiniLM/python"
+unset FA_SO_PATH
 if [ -x "$SS5_BASE_PYTHON" ]; then
-  export FA_SO_PATH
   FA_SO_PATH=$("$SS5_BASE_PYTHON" -B - <<'PY'
 from pathlib import Path
 import sys
-matches = [p for root in sys.path if root and ('site-packages' in root or 'dist-packages' in root)
-           for p in Path(root).glob('flash_attn_2_cuda*.so')]
-if not matches:
-    raise SystemExit('The organizer vendor FlashAttention extension is required')
-print(matches[0].resolve())
+for root in sys.path:
+    if not root or ('site-packages' not in root and 'dist-packages' not in root):
+        continue
+    available = next((path for path in Path(root).glob('flash_attn_2_cuda*.so') if path.is_file()), None)
+    if available is not None:
+        print(available.resolve())
+        break
 PY
 )
+  if [ -n "$FA_SO_PATH" ]; then
+    export FA_SO_PATH
+  else
+    unset FA_SO_PATH
+  fi
 fi
