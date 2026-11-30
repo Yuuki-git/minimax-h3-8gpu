@@ -42,6 +42,7 @@ class AttentionSchedule:
     num_stages: int
     backend_options: dict[str, Any] = field(default_factory=dict)
     compiler_knobs: dict[str, Any] = field(default_factory=dict)
+    scale_mode: str = "bf16_q"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -56,6 +57,7 @@ class AttentionSchedule:
             num_stages=int(data["num_stages"]),
             backend_options=dict(data.get("backend_options") or {}),
             compiler_knobs=dict(data.get("compiler_knobs") or {}),
+            scale_mode=str(data.get("scale_mode") or "bf16_q"),
         )
 
 
@@ -325,10 +327,111 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
     ),
 )
 
-DEFAULT_SCHEDULE = ATTENTION_V6_CANDIDATES[-1]
+def _schedule_by_name(
+    name: str, pool: tuple[AttentionSchedule, ...] = ATTENTION_V6_CANDIDATES
+) -> AttentionSchedule:
+    for sched in pool:
+        if sched.name == name:
+            return sched
+    raise KeyError(f"Unknown AttentionSchedule name: {name!r}")
+
+
+# Name-bound defaults so appending new candidates can never shift production schedules.
+DEFAULT_SCHEDULE = _schedule_by_name("c13_64x64_w4_s1_kp1_itt_buf")
 # Causal GQA Attention verified on gfx936 DTK 26.04 with use_buffer_ops=False (no unresolved
 # buffer intrinsics and avoids OOM/Killed seen on wpe=2 schedules).
-CAUSAL_DEFAULT_SCHEDULE = ATTENTION_V6_CANDIDATES[-2]
+CAUSAL_DEFAULT_SCHEDULE = _schedule_by_name("c13_64x64_w4_s1_kp1_compat")
+
+# Round-3 targeted matrix: {64x64 w4 ctrl, 128x32 w4, 128x32 w8} x {bf16_q, fp32_fma},
+# all with explicit itt=True, buf=True, s1, kpack=1, wpe=1, schedule_hint="none".
+_R3_OPTS = {"kpack": 1, "waves_per_eu": 1, "schedule_hint": "none"}
+_R3_KNOBS = {"use_in_thread_transpose": True, "use_buffer_ops": True}
+
+ATTENTION_V6_ROUND3: tuple[AttentionSchedule, ...] = (
+    AttentionSchedule(
+        name="r3_ctrl_64x64_w4_bf16",
+        block_m=64,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="bf16_q",
+    ),
+    AttentionSchedule(
+        name="r3_ctrl_64x64_w4_fp32",
+        block_m=64,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="fp32_fma",
+    ),
+    AttentionSchedule(
+        name="r3_a_128x32_w4_bf16",
+        block_m=128,
+        block_n=32,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="bf16_q",
+    ),
+    AttentionSchedule(
+        name="r3_a_128x32_w4_fp32",
+        block_m=128,
+        block_n=32,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="fp32_fma",
+    ),
+    AttentionSchedule(
+        name="r3_b_128x32_w8_bf16",
+        block_m=128,
+        block_n=32,
+        num_warps=8,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="bf16_q",
+    ),
+    AttentionSchedule(
+        name="r3_b_128x32_w8_fp32",
+        block_m=128,
+        block_n=32,
+        num_warps=8,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="fp32_fma",
+    ),
+)
+
+ATTENTION_V6_ROUND3_OPTIONAL: tuple[AttentionSchedule, ...] = (
+    AttentionSchedule(
+        name="r3_c_64x32_w4_bf16",
+        block_m=64,
+        block_n=32,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="bf16_q",
+    ),
+    AttentionSchedule(
+        name="r3_c_64x32_w4_fp32",
+        block_m=64,
+        block_n=32,
+        num_warps=4,
+        num_stages=1,
+        backend_options=dict(_R3_OPTS),
+        compiler_knobs=dict(_R3_KNOBS),
+        scale_mode="fp32_fma",
+    ),
+)
 
 
 def make_mha_arrangement(block_m: int, block_n: int):
@@ -391,6 +494,51 @@ def attention_v6_application(query, key, value, scale, output):
         qk = ntl.where(key[j_tail].offsets(-2) < kv_len, qk, float("-inf"))
         next_max = ntl.maximum(max_val, ntl.max(qk, 1))
         stable_qk = ntl.exp2(qk - next_max[:, None])
+        alpha = ntl.exp2(max_val - next_max)
+        lse = lse * alpha + ntl.sum(stable_qk, 1)
+        acc = acc * alpha[:, None]
+        max_val = next_max
+        acc = acc + ntl.dot(stable_qk.to(query.dtype), value[j_tail])
+
+    acc /= lse[:, None]
+    output = acc.to(output.dtype)  # noqa: F841
+
+
+def attention_v6_fp32_scale_application(query, key, value, scale, output):
+    """Non-causal BF16 FlashAttention with FMA-fused FP32 QK scaling (zero BF16 Q pre-quantization).
+
+    Loads `q = query` ONCE outside the KV loop, computes `dot(q, K^T)` directly in FP32,
+    scales only the 1D row max (`max(qk, 1) * qk_scale`), and lets LLVM fuse
+    `qk * qk_scale - next_max[:, None]` into a single `v_fma_f32` instruction.
+    """
+    q = query
+    qk_scale = 1.4426950408889634 * ntl.cast(scale, ntl.float32)
+    acc = ntl.zeros((query.shape[-2], query.shape[-1]), dtype=ntl.float32)
+    lse = ntl.full((query.shape[-2],), 1.0, dtype=ntl.float32)
+    max_val = ntl.full((query.shape[-2],), float("-inf"), dtype=ntl.float32)
+
+    kv_len = key.source.shape[-2]
+    block_n = key.dtype.shape[0]
+    full_blocks = kv_len // block_n
+
+    # Fast path: all full KV tiles are provably in-bounds (unmasked loads & no where-mask)
+    for j in range(full_blocks):
+        qk = ntl.dot(q, ntl.trans(key[j]))
+        next_max = ntl.maximum(max_val, ntl.max(qk, 1) * qk_scale)
+        stable_qk = ntl.exp2(qk * qk_scale - next_max[:, None])
+        alpha = ntl.exp2(max_val - next_max)
+        lse = lse * alpha + ntl.sum(stable_qk, 1)
+        acc = acc * alpha[:, None]
+        max_val = next_max
+        acc = acc + ntl.dot(stable_qk.to(query.dtype), value[j])
+
+    # Tail block (at most 1 iteration when kv_len % block_n != 0; scale > 0 preserves -inf)
+    if full_blocks * block_n < kv_len:
+        j_tail = full_blocks
+        qk = ntl.dot(q, ntl.trans(key[j_tail]))
+        qk = ntl.where(key[j_tail].offsets(-2) < kv_len, qk, float("-inf"))
+        next_max = ntl.maximum(max_val, ntl.max(qk, 1) * qk_scale)
+        stable_qk = ntl.exp2(qk * qk_scale - next_max[:, None])
         alpha = ntl.exp2(max_val - next_max)
         lse = lse * alpha + ntl.sum(stable_qk, 1)
         acc = acc * alpha[:, None]
@@ -573,7 +721,12 @@ def compile_attention_v6(
         tensors = make_causal_attention_v6_tensors(DIM)
     else:
         arrangement = make_mha_arrangement(sched.block_m, sched.block_n)
-        application = attention_v6_application
+        if sched.scale_mode == "fp32_fma":
+            application = attention_v6_fp32_scale_application
+        elif sched.scale_mode == "bf16_q":
+            application = attention_v6_application
+        else:
+            raise ValueError(f"Unsupported scale_mode: {sched.scale_mode!r}")
         tensors = make_attention_v6_tensors(DIM, shared_shape=True)
 
     def _variant_specs(names, ts, find):
