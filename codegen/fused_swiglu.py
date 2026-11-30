@@ -68,7 +68,7 @@ def compile_swiglu(
         num_stages=1,
         target=target,
         backend_options={"waves_per_eu": 2, "allow_flush_denorm": True},
-        compiler_knobs={"use_buffer_ops": True},
+        compiler_knobs={"use_buffer_ops": False},
         use_nd_grid=True,
         simplify_masks=True,
         variant_specs=_variants,

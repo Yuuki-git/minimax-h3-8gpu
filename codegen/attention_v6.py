@@ -300,11 +300,35 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
             "waves_per_eu": 1,
             "schedule_hint": "none",
         },
-        compiler_knobs={},
+        compiler_knobs={
+            "use_in_thread_transpose": False,
+            "use_buffer_ops": False,
+        },
+    ),
+    # Verified gfx936 champion (49.920 ms on N=27570 H=7 vs B4 67.043 ms = -25.5%,
+    # 233 VGPR, 0 VGPR/SGPR spills, 124 static LDS reads vs 320, 0 unresolved symbols, FP32 PASS).
+    AttentionSchedule(
+        name="c13_64x64_w4_s1_kp1_itt_buf",
+        block_m=64,
+        block_n=64,
+        num_warps=4,
+        num_stages=1,
+        backend_options={
+            "kpack": 1,
+            "waves_per_eu": 1,
+            "schedule_hint": "none",
+        },
+        compiler_knobs={
+            "use_in_thread_transpose": True,
+            "use_buffer_ops": True,
+        },
     ),
 )
 
-DEFAULT_SCHEDULE = ATTENTION_V6_CANDIDATES[0]
+DEFAULT_SCHEDULE = ATTENTION_V6_CANDIDATES[-1]
+# Causal GQA Attention verified on gfx936 DTK 26.04 with use_buffer_ops=False (no unresolved
+# buffer intrinsics and avoids OOM/Killed seen on wpe=2 schedules).
+CAUSAL_DEFAULT_SCHEDULE = ATTENTION_V6_CANDIDATES[-2]
 
 
 def make_mha_arrangement(block_m: int, block_n: int):

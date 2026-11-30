@@ -57,7 +57,7 @@ def _build_standalone_2d(destination: Path, case: str, lds_limit: int, report: d
         num_stages=1,
         target="hip:gfx936:64",
         backend_options={"waves_per_eu": 4, "allow_flush_denorm": True},
-        compiler_knobs={"use_buffer_ops": True},
+        compiler_knobs={"use_buffer_ops": False},
         use_nd_grid=True,
         simplify_masks=True,
         variant_specs=_variants,
@@ -73,8 +73,8 @@ def _build_standalone_2d(destination: Path, case: str, lds_limit: int, report: d
 
 def _run_one(case: str, destination: Path, prefix: Path, lds_limit: int, schedule_json: Path | None) -> dict:
     from attention_v6 import (
+        CAUSAL_DEFAULT_SCHEDULE,
         CAUSAL_ENTRY,
-        DEFAULT_SCHEDULE,
         ENTRY as ATTN_ENTRY,
         compile_attention_v6,
         load_selected_schedule,
@@ -107,7 +107,7 @@ def _run_one(case: str, destination: Path, prefix: Path, lds_limit: int, schedul
         name = ATTN_ENTRY
         library = compile_attention_v6(case_dir, sched, causal=False, target_lds_limit=lds_limit, report=report)
     elif case == "causal_attention":
-        sched = DEFAULT_SCHEDULE
+        sched = CAUSAL_DEFAULT_SCHEDULE
         name = CAUSAL_ENTRY
         library = compile_attention_v6(case_dir, sched, causal=True, target_lds_limit=lds_limit, report=report)
     elif case in ("adaln", "gate"):
@@ -152,6 +152,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--prefix", type=Path, required=True)
     parser.add_argument("--schedule-json", type=Path, default=None)
+    parser.add_argument(
+        "--target-from-pack-a",
+        type=Path,
+        default=None,
+        help="Optional completed gfx936 Pack A summary JSON for host-only AOT builds",
+    )
     args = parser.parse_args()
 
     destination = args.output.resolve()
@@ -171,24 +177,34 @@ def main():
         path.mkdir(parents=True, exist_ok=True)
         os.environ[variable] = str(path)
 
-    import torch
-    from triton.runtime import driver
+    if args.target_from_pack_a is not None:
+        evidence = json.loads(args.target_from_pack_a.read_bytes())
+        lds_limit = int(evidence["lds_limit"])
+        if lds_limit <= 0 or not evidence.get("winner"):
+            raise ValueError("Expected a completed Pack A report with a measured LDS limit")
+        print(
+            f"AOT_TARGET=hip:gfx936:64 LDS_LIMIT={lds_limit} PACK_A_REPORT={args.target_from_pack_a}",
+            flush=True,
+        )
+    else:
+        import torch
+        from triton.runtime import driver
 
-    device = next(
-        (
-            index
-            for index in range(torch.cuda.device_count())
-            if getattr(torch.cuda.get_device_properties(index), "gcnArchName", "").split(":", 1)[0] == "gfx936"
-        ),
-        None,
-    )
-    if device is None:
-        raise RuntimeError("Use a session with a gfx936 device to compile AOT kernels")
-    torch.cuda.set_device(device)
-    target = driver.active.get_current_target()
-    if (target.backend, target.arch, target.warp_size) != ("hip", "gfx936", 64):
-        raise ValueError(f"Unexpected target: {target}")
-    lds_limit = int(driver.active.utils.get_device_properties(device)["max_shared_mem"])
+        device = next(
+            (
+                index
+                for index in range(torch.cuda.device_count())
+                if getattr(torch.cuda.get_device_properties(index), "gcnArchName", "").split(":", 1)[0] == "gfx936"
+            ),
+            None,
+        )
+        if device is None:
+            raise RuntimeError("Use a session with a gfx936 device to compile AOT kernels")
+        torch.cuda.set_device(device)
+        target = driver.active.get_current_target()
+        if (target.backend, target.arch, target.warp_size) != ("hip", "gfx936", 64):
+            raise ValueError(f"Unexpected target: {target}")
+        lds_limit = int(driver.active.utils.get_device_properties(device)["max_shared_mem"])
 
     prefix = args.prefix.resolve()
     prefix.mkdir(parents=True, exist_ok=True)

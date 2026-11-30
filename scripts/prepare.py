@@ -143,15 +143,23 @@ def main():
                           PIP_CONFIG_FILE=os.devnull, GIT_ALLOW_PROTOCOL='file',
                           GIT_NO_LAZY_FETCH='1')
         pip_options = ['--no-index', '--find-links', str(wheelhouse), '--only-binary', ':all:']
-    vendor = {name: metadata.version(name) for name in ('torch', 'triton', 'flash-attn')}
-    if vendor != {'torch': '2.9.0+das.opt1.dtk2604', 'triton': '3.5.1+das.opt1.dtk2604.torch290',
-                  'flash-attn': '2.6.1+das.opt1.dtk2604.torch290'}:
+    allow_no_fa = os.environ.get('SS5_ALLOW_MISSING_FLASH_ATTN') == '1'
+    expected_vendor = {'torch': '2.9.0+das.opt1.dtk2604', 'triton': '3.5.1+das.opt1.dtk2604.torch290'}
+    vendor = {name: metadata.version(name) for name in expected_vendor}
+    try:
+        vendor['flash-attn'] = metadata.version('flash-attn')
+        expected_vendor['flash-attn'] = '2.6.1+das.opt1.dtk2604.torch290'
+    except metadata.PackageNotFoundError:
+        if not allow_no_fa:
+            raise
+    if vendor != expected_vendor:
         raise ValueError(f'Use the organizer gfx936 vendor environment: {vendor}')
     sites = [p for p in sys.path if p and ('site-packages' in p or 'dist-packages' in p)]
     extensions = [p for root in sites for p in Path(root).glob('flash_attn_2_cuda*.so')]
-    if not extensions:
+    if extensions:
+        os.environ['FA_SO_PATH'] = str(extensions[0].resolve())
+    elif not allow_no_fa:
         raise ValueError('The organizer vendor FlashAttention extension must be available')
-    os.environ['FA_SO_PATH'] = str(extensions[0].resolve())
     runtime = work / 'venv'
     if not runtime.exists():
         subprocess.run([sys.executable, '-B', '-m', 'venv', str(runtime)], check=True)

@@ -38,8 +38,10 @@ DEFAULT_HIP_OPTIONS = {
     "waves_per_eu": 2,
     "allow_flush_denorm": True,
 }
+# DTK 26.04 LLVM backend leaves unresolved `llvm.amdgcn.make.buffer.rsrc.*` intrinsics
+# on 1D/2D buffer-op lowering for fused elementwise/norm kernels; keep disabled.
 DEFAULT_HIP_KNOBS = {
-    "use_buffer_ops": True,
+    "use_buffer_ops": False,
 }
 
 

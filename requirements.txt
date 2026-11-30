@@ -22,3 +22,5 @@ scipy==1.15.3
 lazy-loader==0.4
 networkx==3.4.2
 tifffile==2024.8.30
+janus==2.0.0
+xxhash==3.6.0
