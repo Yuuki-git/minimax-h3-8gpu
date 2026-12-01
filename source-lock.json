@@ -4,12 +4,12 @@
     "InfiniCore": {
       "url": "https://github.com/Yuuki-git/InfiniCore.git",
       "branch": "finals",
-      "commit": "b2049b9f8d3aa0856f7aa7ee9367c62802f9c1d3",
+      "commit": "205abded43810def2602ce8786afd5c2728181f1",
       "base": "f32e2fbb2a9b2ca912b5711f4f3836c403196a74",
       "files": {
         "include/infinicore/ss5_ninetoothed.hpp": "141f83f91aff2b50f92bf2c97a507b4e7a594d6faed20d3ae7a8514d6b4bca1b",
         "python/infinicore/__init__.py": "7b5adff8368a2a7f3c2ec550d11bc0ae38e453919312621ab07a7631a8a9d293",
-        "python/infinicore/_ss5_ninetoothed.py": "d68909e0be7c2093e9bb5e6267ebcd010d671285a0c2b6406a60cb9a6627821a",
+        "python/infinicore/_ss5_ninetoothed.py": "b36dd8cbdc464ed21ee6ed906fac9ab83028110da2d31f8e8c47dc22f672946b",
         "src/infinicore/nn/rope.cc": "99f6f78b561aaaf77ea7274f1dc97dd3bc4a086a43a8bdaed8d812df79338557",
         "src/infinicore/ops/multi_head_attention/hygon/mha_flashattn_hygon.cc": "50383b7b1f49de8aa0ee12aac53c653ad80c81e754dfc3ce6644d581cfd455e4",
         "src/infinicore/ops/ss5_ninetoothed/generated/ninetoothed.h": "b5bfa60eba71e7ae49fa4bfbcdbb0d7d17220c405ec71314fd875f6a765038ee",
