@@ -1,8 +1,8 @@
 # MiniMax H3 FL2VA 决赛候选
 
-项目通过 InfiniLM 与 InfiniCore 的官方 `fl2va` 入口运行。同步在 InfiniLM 引擎内完成。九齿生成的 H3 注意力接受不同序列长度、每卡头数和符合 AOT 接口的步长。默认使用 `64×64` 的 `bf16_q` H3 注意力、融合 AdaLN 和 Qwen3-VL 原生因果注意力。设 `SS5_NT_CAUSAL_ATTN=1` 可启用九齿因果注意力。设 `SS5_NT_ATTN=0 SS5_NT_ADALN=0` 可运行原生对照。
+项目通过 InfiniLM 与 InfiniCore 的官方 `fl2va` 入口运行。同步在 InfiniLM 引擎内完成。九齿生成的 H3 注意力接受不同序列长度、每卡头数和符合 AOT 接口的步长。默认启用 `64×64` 的 `bf16_q` H3 注意力、跨层融合 AdaLN、四路主干投影权重预转置（`SS5_H3_PRETRANSPOSE`）与泛化两块双流归约重叠（`SS5_H3_OVERLAP`，TP8 且序列长度不少于 2,048 时自动生效，其他配置保持整块执行），Qwen3-VL 默认采用原生因果注意力。设 `SS5_NT_CAUSAL_ATTN=1` 可启用九齿因果注意力。设 `SS5_NT_ATTN=0 SS5_NT_ADALN=0` 可关闭全部可切换优化并运行原生对照。
 
-[源版本锁](source-lock.json)固定 InfiniCore、InfiniLM 和九齿的 `finals` 提交。设备代码使用九齿 0.26.0+ss5.2 生成。初赛复现使用 [v3-ss5-minimal](https://github.com/Yuuki-git/minimax-h3-8gpu/tree/v3-ss5-minimal)。
+[源版本锁](source-lock.json)固定 InfiniCore（`finals`）、InfiniLM（`finals-v2`）和九齿（`finals`）的提交。设备代码使用九齿 0.26.0+ss5.2 生成。初赛复现使用 [v3-ss5-minimal](https://github.com/Yuuki-git/minimax-h3-8gpu/tree/v3-ss5-minimal)。
 
 ## 离线输入
 
