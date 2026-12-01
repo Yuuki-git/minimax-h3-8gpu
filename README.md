@@ -1,8 +1,8 @@
 # MiniMax H3 FL2VA 决赛候选
 
-项目通过 InfiniLM 与 InfiniCore 的官方 `fl2va` 入口运行。同步在 InfiniLM 引擎内完成。九齿生成的 H3 注意力接受不同序列长度、每卡头数和符合 AOT 接口的步长。运行时按设备架构选用优化，默认启用注意力和 AdaLN。可在启动前以 `SS5_NT_ATTN=0` 或 `SS5_NT_ADALN=0` 做消融。
+项目通过 InfiniLM 与 InfiniCore 的官方 `fl2va` 入口运行。同步在 InfiniLM 引擎内完成。九齿生成的 H3 注意力接受不同序列长度、每卡头数和符合 AOT 接口的步长。默认使用 `64×64` 的 `bf16_q` H3 注意力、融合 AdaLN 和 Qwen3-VL 原生因果注意力。设 `SS5_NT_CAUSAL_ATTN=1` 可启用九齿因果注意力。设 `SS5_NT_ATTN=0 SS5_NT_ADALN=0` 可运行原生对照。
 
-[源版本锁](source-lock.json)固定 InfiniCore、InfiniLM 和九齿的 `finals` 提交。设备代码仍使用九齿 0.26.0+ss5.1 生成。提交候选的构建和成片待目标平台验收。初赛复现使用 [v3-ss5-minimal](https://github.com/Yuuki-git/minimax-h3-8gpu/tree/v3-ss5-minimal)。
+[源版本锁](source-lock.json)固定 InfiniCore、InfiniLM 和九齿的 `finals` 提交。设备代码使用九齿 0.26.0+ss5.2 生成。初赛复现使用 [v3-ss5-minimal](https://github.com/Yuuki-git/minimax-h3-8gpu/tree/v3-ss5-minimal)。
 
 ## 离线输入
 
@@ -39,4 +39,4 @@ bash scripts/run.sh compare --reference-video "$FINALS_REFERENCE" \
 
 先运行 320×384 的 2 步冒烟，再运行初赛同参用例。两例检查输出规格与九齿注意力命中。每例的 `run.log` 保留官方 profiler，`result.json` 保存实参、退出状态、媒体规格、PyAV 版本和优化计数。批量结果记录在 `batch.json`，单例失败后继续记录其余用例。指定 `--vram-devices` 和已分配的物理设备编号可附加显存采样。
 
-`run.sh native` 或 `run.sh reference` 接受 `--` 后的全部官方 FL2VA 参数，包括 `--last-frame`、`--height`、`--width` 和 `--output`。也可以直接运行 `examples/minimax_h3.py fl2va`。构建后的 venv、源码及动态库位于 `SS5_OPT_WORK`，载入相应的 `PYTHONPATH` 和 `LD_LIBRARY_PATH` 即可从该 venv 调用官方入口。使用 `SS5_NT_REPORT=1` 输出分发和回退计数。
+`run.sh` 默认使用 Diffusers 的 `_native_flash` 后端，可通过 `DIFFUSERS_ATTN_BACKEND` 覆盖。`run.sh native` 和 `run.sh reference` 接受 `--` 后的全部官方 FL2VA 参数，包括 `--last-frame`、`--height`、`--width` 和 `--output`。也可以直接运行 `examples/minimax_h3.py fl2va`。构建后的 venv、源码及动态库位于 `SS5_OPT_WORK`，载入相应的 `PYTHONPATH` 和 `LD_LIBRARY_PATH` 即可从该 venv 调用官方入口。使用 `SS5_NT_REPORT=1` 输出分发和回退计数。

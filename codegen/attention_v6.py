@@ -315,6 +315,7 @@ ATTENTION_V6_CANDIDATES: tuple[AttentionSchedule, ...] = (
         block_n=64,
         num_warps=4,
         num_stages=1,
+        scale_mode="bf16_q",
         backend_options={
             "kpack": 1,
             "waves_per_eu": 1,

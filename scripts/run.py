@@ -94,8 +94,16 @@ def sample_vram(device_ids, output, stop, peaks):
                     if not isinstance(fields, dict):
                         continue
                     for key, value in fields.items():
-                        if "used" in key.lower() and "vram" in key.lower():
-                            peaks[board] = max(peaks.get(board, 0), int(value))
+                        label = key.lower()
+                        if "used" not in label or "vram" not in label:
+                            continue
+                        if label.endswith("(mib)"):
+                            used_bytes = int(value) * 1024**2
+                        elif label.endswith(("(b)", "(bytes)")):
+                            used_bytes = int(value)
+                        else:
+                            continue
+                        peaks[board] = max(peaks.get(board, 0), used_bytes)
                 log.write(json.dumps({"time": time.time(), "devices": boards}) + "\n")
                 log.flush()
                 stop.wait(1)
